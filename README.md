@@ -12,9 +12,13 @@ cargo build --release --locked
 ./target/release/razer-battery-tray 'Razer Viper Ultimate'
 ```
 
-The first battery-powered device whose name contains the supplied text wins. Matching ignores case. Use `--list-all` to include devices without batteries and `--parsable` to print only names. The tray menu has an Exit action.
+The first battery-powered device whose name contains the supplied text wins. Matching ignores case. During monitoring, discovery logs devices it cannot inspect and continues to the next candidate. Use `--list-all` to include devices without batteries and `--parsable` to print only names. The tray menu has an Exit action.
 
 The app reads immediately and then every 30 seconds. A sudden drop from at least 5% to zero while unplugged needs one more reading to confirm. When the device is unavailable, the tray becomes passive and discovery runs every five seconds. Use `--quit-on-disconnect` to exit instead.
+
+## Switching between wireless and USB
+
+Use a name shared by both modes, such as `Razer Viper Ultimate`, and leave `--quit-on-disconnect` off. You can unplug the dongle and plug in the mouse to charge, then switch back. The tray waits during the gap and checks for the mouse as soon as OpenRazer announces a device change. Regular polling continues if notifications are unavailable. The charging icon follows the state reported by OpenRazer.
 
 ## KDE autostart
 
@@ -48,4 +52,4 @@ Review any advisories before installing. Restart the tray to use the new executa
 
 ## Releases
 
-After updating the version in Cargo.toml and committing Cargo.lock, push a matching tag such as `v0.1.0`. GitHub Actions tests and builds the Linux x86-64 executable and publishes it with the matching source and SHA256SUMS. Download all three assets into one directory and run `sha256sum -c SHA256SUMS` before extracting the binary archive.
+After updating the version in Cargo.toml and committing Cargo.lock, push a matching tag such as `v0.1.1`. GitHub Actions tests and builds the Linux x86-64 executable and publishes it with the matching source and SHA256SUMS. Download all three assets into one directory and run `sha256sum -c SHA256SUMS` before extracting the binary archive.

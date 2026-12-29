@@ -1,12 +1,13 @@
 [package]
 name = "razer-battery-tray"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.89"
 description = "Show OpenRazer battery levels in the Linux system tray"
 license = "GPL-3.0-only"
 
 [dependencies]
+futures-util = { version = "0.3", default-features = false }
 ksni = "0.4"
 zbus = { version = "6", default-features = false, features = ["tokio"] }
 tokio = { version = "1", features = ["rt", "macros", "time", "sync", "signal"] }

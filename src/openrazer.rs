@@ -1,3 +1,4 @@
+use futures_util::{Stream, StreamExt, stream};
 use std::{error::Error, time::Duration};
 use zbus::Connection;
 
@@ -6,7 +7,6 @@ pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 pub struct Device {
     pub name: String,
-    pub battery: bool,
     path: String,
 }
 
@@ -17,14 +17,16 @@ pub async fn connect() -> Result<Connection> {
         .await?)
 }
 
-async fn call(
+async fn call<T: for<'a> zbus::wire::DynamicDeserialize<'a>>(
     bus: &Connection,
     path: &str,
     interface: &str,
     method: &str,
-) -> zbus::Result<zbus::Message> {
+) -> zbus::Result<T> {
     bus.call_method(Some("org.razer"), path, Some(interface), method, &())
-        .await
+        .await?
+        .body()
+        .deserialize()
 }
 
 fn supports_battery(xml: &str) -> Result<bool> {
@@ -43,34 +45,36 @@ fn supports_battery(xml: &str) -> Result<bool> {
     }))
 }
 
-pub async fn devices(bus: &Connection) -> Result<Vec<Device>> {
-    let serials: Vec<String> = call(bus, "/org/razer", "razer.devices", "getDevices")
-        .await?
-        .body()
-        .deserialize()?;
-    let mut devices = Vec::new();
-    for serial in serials {
-        let path = format!("/org/razer/device/{serial}");
-        let name = call(bus, &path, "razer.device.misc", "getDeviceName")
+pub async fn device_changes(bus: &Connection) -> impl Stream<Item = zbus::Message> + Unpin {
+    let subscribe = async {
+        zbus::Proxy::new(bus, "org.razer", "/org/razer", "razer.devices")
             .await?
-            .body()
-            .deserialize()?;
-        let xml: String = call(
-            bus,
-            &path,
-            "org.freedesktop.DBus.Introspectable",
-            "Introspect",
-        )
-        .await?
-        .body()
-        .deserialize()?;
-        devices.push(Device {
-            name,
-            path,
-            battery: supports_battery(&xml)?,
-        });
+            .receive_all_signals()
+            .await
+    };
+    match subscribe.await {
+        Ok(signals) => signals.left_stream(),
+        Err(error) => {
+            eprintln!("OpenRazer device notifications unavailable, using polling: {error}");
+            stream::pending().right_stream()
+        }
     }
-    Ok(devices)
+}
+
+pub async fn serials(bus: &Connection) -> Result<Vec<String>> {
+    Ok(call(bus, "/org/razer", "razer.devices", "getDevices").await?)
+}
+
+pub async fn find(bus: &Connection, query: &str) -> Result<Option<Device>> {
+    for serial in serials(bus).await? {
+        // A device may disappear between getDevices and inspection.
+        match Device::matching(bus, &serial, query).await {
+            Ok(Some(device)) => return Ok(Some(device)),
+            Ok(None) => {}
+            Err(error) => eprintln!("OpenRazer device {serial}: {error}"),
+        }
+    }
+    Ok(None)
 }
 
 fn battery_percent(level: f64) -> Result<u8> {
@@ -87,16 +91,35 @@ fn battery_percent(level: f64) -> Result<u8> {
 }
 
 impl Device {
+    pub async fn lookup(bus: &Connection, serial: &str) -> Result<Self> {
+        let path = format!("/org/razer/device/{serial}");
+        let name = call(bus, &path, "razer.device.misc", "getDeviceName").await?;
+        Ok(Self { name, path })
+    }
+
+    pub async fn has_battery(&self, bus: &Connection) -> Result<bool> {
+        let xml: String = call(
+            bus,
+            &self.path,
+            "org.freedesktop.DBus.Introspectable",
+            "Introspect",
+        )
+        .await?;
+        supports_battery(&xml)
+    }
+
+    async fn matching(bus: &Connection, serial: &str, query: &str) -> Result<Option<Self>> {
+        let device = Self::lookup(bus, serial).await?;
+        if device.name.to_lowercase().contains(query) && device.has_battery(bus).await? {
+            return Ok(Some(device));
+        }
+        Ok(None)
+    }
+
     pub async fn read(&self, bus: &Connection) -> Result<(u8, bool)> {
-        let level: f64 = call(bus, &self.path, POWER, "getBattery")
-            .await?
-            .body()
-            .deserialize()?;
+        let level: f64 = call(bus, &self.path, POWER, "getBattery").await?;
         let level = battery_percent(level)?;
-        let charging = call(bus, &self.path, POWER, "isCharging")
-            .await?
-            .body()
-            .deserialize()?;
+        let charging = call(bus, &self.path, POWER, "isCharging").await?;
         Ok((level, charging))
     }
 }
@@ -112,6 +135,13 @@ mod tests {
         for invalid in [-0.1, 100.1, f64::NAN, f64::INFINITY] {
             assert!(battery_percent(invalid).is_err());
         }
+    }
+
+    #[test]
+    fn discovery_ignores_child_devices_and_rejects_broken_xml() {
+        let xml = r#"<node><node name="child"><interface name="razer.device.power"><method name="getBattery"/></interface></node></node>"#;
+        assert!(!supports_battery(xml).unwrap());
+        assert!(supports_battery("<node>").is_err());
     }
 
     #[test]
