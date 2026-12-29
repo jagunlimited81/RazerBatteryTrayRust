@@ -2,7 +2,7 @@
 
 Ported from [HoroTW/RazerBatteryTray](https://github.com/HoroTW/RazerBatteryTray) on 2026-12-29. The port replaces the Python client with Rust, uses D-Bus directly and embeds resized copies of the original icons. Distributed under GPLv3.
 
-A Rust port of RazerBatteryTray for Linux desktops with a StatusNotifierItem host such as KDE Plasma. It reads OpenRazer over the session bus and embeds the original 202 battery icons. The executable needs a running OpenRazer daemon and a desktop session. Building requires Rust and Cargo.
+A Rust port of RazerBatteryTray for Linux desktops with a StatusNotifierItem host such as KDE Plasma. It reads OpenRazer over the session bus and embeds the original 202 battery icons. The executable needs a running OpenRazer daemon and a desktop session. Building requires Rust 1.89 or newer and Cargo. Rustup selects stable Rust with rustfmt and Clippy from rust-toolchain.toml.
 
 ## Build and run
 
@@ -26,7 +26,16 @@ Exec=/home/jagun/.cargo/bin/razer-battery-tray "Razer Viper Ultimate"
 
 ## Maintenance
 
-Keep Cargo.lock with the source. From the project directory, update compatible dependencies, check RustSec advisories with cargo-audit, run tests and reinstall.
+Run the same checks as CI before submitting changes.
+
+```sh
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo build --locked --release
+```
+
+Use `cargo fmt --all` to apply formatting. Keep Cargo.lock with the source. From the project directory, update compatible dependencies, check RustSec advisories with cargo-audit, run tests and reinstall.
 
 ```sh
 cargo update

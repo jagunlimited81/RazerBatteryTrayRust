@@ -73,26 +73,47 @@ pub async fn devices(bus: &Connection) -> Result<Vec<Device>> {
     Ok(devices)
 }
 
+fn battery_percent(level: f64) -> Result<u8> {
+    if !(0.0..=100.0).contains(&level) {
+        return Err(format!("Invalid battery level: {level}").into());
+    }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "Validated percentages fit in u8 and the tray displays whole percent"
+    )]
+    let percent = level as u8;
+    Ok(percent)
+}
+
 impl Device {
     pub async fn read(&self, bus: &Connection) -> Result<(u8, bool)> {
         let level: f64 = call(bus, &self.path, POWER, "getBattery")
             .await?
             .body()
             .deserialize()?;
-        if !(0.0..=100.0).contains(&level) {
-            return Err(format!("Invalid battery level: {level}").into());
-        }
+        let level = battery_percent(level)?;
         let charging = call(bus, &self.path, POWER, "isCharging")
             .await?
             .body()
             .deserialize()?;
-        Ok((level as u8, charging))
+        Ok((level, charging))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn battery_percent_checks_bounds_and_discards_fractions() {
+        assert_eq!(battery_percent(0.0).unwrap(), 0);
+        assert_eq!(battery_percent(99.9).unwrap(), 99);
+        assert_eq!(battery_percent(100.0).unwrap(), 100);
+        for invalid in [-0.1, 100.1, f64::NAN, f64::INFINITY] {
+            assert!(battery_percent(invalid).is_err());
+        }
+    }
+
     #[test]
     fn battery_requires_power_interface() {
         let xml = r#"<!DOCTYPE node SYSTEM "http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd"><node><interface name="razer.device.power"><method name="getBattery"/></interface></node>"#;

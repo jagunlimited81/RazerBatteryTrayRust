@@ -21,6 +21,15 @@ struct Args {
     /// Case-insensitive substring of the device name
     #[arg(required_unless_present_any = ["list", "list_all"], conflicts_with_all = ["list", "list_all"])]
     device: Option<String>,
+    #[command(flatten)]
+    listing: Listing,
+    /// Quit if the device is unavailable
+    #[arg(short, long)]
+    quit_on_disconnect: bool,
+}
+
+#[derive(clap::Args)]
+struct Listing {
     /// List devices with a battery
     #[arg(short, long, conflicts_with = "list_all")]
     list: bool,
@@ -30,9 +39,6 @@ struct Args {
     /// Print only device names when listing
     #[arg(short, long)]
     parsable: bool,
-    /// Quit if the device is unavailable
-    #[arg(short, long)]
-    quit_on_disconnect: bool,
 }
 
 #[derive(Default)]
@@ -107,7 +113,7 @@ async fn monitor(query: &str, quit: bool, tray: &ksni::Handle<BatteryTray>) {
         if reading != displayed {
             displayed = reading;
             if tray
-                .update(|item| item.reading = displayed.clone())
+                .update(|item| item.reading.clone_from(&displayed))
                 .await
                 .is_none()
             {
@@ -124,9 +130,9 @@ async fn main() -> Result<()> {
     let Some(query) = args.device else {
         let bus = openrazer::connect().await?;
         for device in openrazer::devices(&bus).await? {
-            if device.battery || args.list_all {
+            if device.battery || args.listing.list_all {
                 println!("{}", device.name);
-                if !args.parsable {
+                if !args.listing.parsable {
                     println!(
                         "    Has Battery: {}",
                         if device.battery { "True" } else { "False" }
@@ -145,7 +151,7 @@ async fn main() -> Result<()> {
     .spawn()
     .await?;
     tokio::select! {
-        _ = monitor(&query, args.quit_on_disconnect, &tray) => (),
+        () = monitor(&query, args.quit_on_disconnect, &tray) => (),
         _ = exited => (),
         _ = tokio::signal::ctrl_c() => (),
     }
@@ -156,6 +162,16 @@ async fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn listing_and_device_selection_are_exclusive() {
+        assert!(Args::try_parse_from(["tray"]).is_err());
+        assert!(Args::try_parse_from(["tray", "--list", "--list-all"]).is_err());
+        assert!(Args::try_parse_from(["tray", "--list", "mouse"]).is_err());
+        let args = Args::try_parse_from(["tray", "-a", "-p"]).unwrap();
+        assert!(args.listing.list_all && args.listing.parsable);
+        assert!(Args::try_parse_from(["tray", "mouse", "-q"]).is_ok());
+    }
+
     #[test]
     fn zero_is_confirmed_once() {
         let mut battery = Battery::default();
