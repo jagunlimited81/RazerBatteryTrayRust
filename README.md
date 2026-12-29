@@ -1,5 +1,7 @@
 # Razer Battery Tray
 
+Ported from [HoroTW/RazerBatteryTray](https://github.com/HoroTW/RazerBatteryTray) on 2026-12-29. The port replaces the Python client with Rust, uses D-Bus directly and embeds resized copies of the original icons. Distributed under GPLv3.
+
 A Rust port of RazerBatteryTray for Linux desktops with a StatusNotifierItem host such as KDE Plasma. It reads OpenRazer over the session bus and embeds the original 202 battery icons. The executable needs a running OpenRazer daemon and a desktop session. Building requires Rust and Cargo.
 
 ## Build and run
@@ -34,3 +36,7 @@ cargo install --path . --locked --force
 ```
 
 Review any advisories before installing. Restart the tray to use the new executable. Update OpenRazer through the system package manager.
+
+## Releases
+
+After updating the version in Cargo.toml and committing Cargo.lock, push a matching tag such as `v0.1.0`. GitHub Actions tests and builds the Linux x86-64 executable and publishes it with the matching source and SHA256SUMS. Download all three assets into one directory and run `sha256sum -c SHA256SUMS` before extracting the binary archive.
